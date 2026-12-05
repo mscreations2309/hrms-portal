@@ -85,6 +85,17 @@ Run `start-hrms.bat`. Colleagues open `http://<PC-name>:3000`. Allow port 3000 i
 | `SETUP_KEY` | – | If set, the first-run setup requires this key |
 | `BACKUP_KEEP_DAYS` | `30` | Number of daily automatic backups to keep |
 
+## Demo data (optional)
+
+To try the portal with realistic data, stop the portal and run:
+
+```bash
+DATA_DIR=C:/HRMS-Data node scripts/demo-data.js            # add 5 demo employees with history since 1 Sep 2026
+DATA_DIR=C:/HRMS-Data node scripts/demo-data.js --remove   # remove them again
+```
+
+This adds five employees (one is a reporting manager), with attendance, leave, expense claims and published payslips for September to November, plus some holidays and announcements. The demo employees sign in with `<first>.<last>@cubnet-demo.in` and the password `Demo@2026`. A backup is saved in `DATA_DIR/backups/` before any change.
+
 ## Backups — please read
 
 - The server writes a backup to `DATA_DIR/backups/` every day automatically.

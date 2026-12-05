@@ -32,7 +32,7 @@ function employeesForMonth(month) {
  * Create or refresh a draft payslip. Admin overrides (bonus, LOP, deductions) are stored on the
  * payslip and re-applied whenever the draft is recalculated. Pass `overrides` to replace them.
  */
-function upsertDraft(emp, month, overrides = null) {
+export function upsertDraft(emp, month, overrides = null) {
   const existing = q.get('SELECT * FROM payslips WHERE employee_id = ? AND month = ?', [emp.id, month]);
   if (existing?.status === 'published') return { skipped: true, payslip: existing };
   let stored = {};
@@ -80,7 +80,7 @@ function payslipDetail(id) {
   };
 }
 
-function publish(id) {
+export function publish(id) {
   const p = q.get('SELECT * FROM payslips WHERE id = ?', [id]);
   if (!p) throw notFound('Payslip not found');
   if (p.status === 'published') return false;

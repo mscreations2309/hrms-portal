@@ -341,7 +341,7 @@ function DataTab() {
 }
 
 const ACTION_LABELS = {
-  'setup.completed': 'Completed setup', 'employee.created': 'Added employee', 'employee.updated': 'Updated employee', 'employee.deactivated': 'Deactivated employee',
+  'setup.completed': 'Completed setup', 'demo.loaded': 'Loaded demo data', 'employee.created': 'Added employee', 'employee.updated': 'Updated employee', 'employee.deactivated': 'Deactivated employee',
   'employee.reactivated': 'Reactivated employee', 'employee.password_reset': 'Reset password for', 'salary.updated': 'Updated salary for',
   'auth.password_changed': 'Changed own password', 'attendance.edited': 'Edited attendance', 'attendance.deleted': 'Cleared attendance',
   'leave.applied': 'Applied for leave', 'leave.cancelled': 'Cancelled leave', 'leave.approved': 'Approved leave', 'leave.rejected': 'Rejected leave',
