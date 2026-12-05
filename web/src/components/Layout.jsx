@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   LayoutDashboard, CalendarCheck, Plane, Wallet, Receipt, CalendarDays, Megaphone, Users, UserCog, ClipboardCheck,
-  BadgeIndianRupee, FileBarChart, Settings, Menu, X, LogOut, KeyRound, UserRound, ChevronDown, Contact, ReceiptText,
+  BadgeIndianRupee, FileBarChart, Settings, Menu, X, LogOut, KeyRound, UserRound, ChevronDown, Contact, ReceiptText, UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { api } from '../lib/api.js';
@@ -18,6 +18,10 @@ const SELF_NAV = [
   { to: '/holidays', label: 'Holidays', icon: CalendarDays },
   { to: '/announcements', label: 'Announcements', icon: Megaphone },
   { to: '/directory', label: 'Team Directory', icon: Contact },
+];
+
+const TEAM_NAV = [
+  { to: '/team', label: 'My Team', icon: UsersRound, badge: 'team_pending_leaves' },
 ];
 
 const ADMIN_NAV = [
@@ -50,7 +54,7 @@ function NavItem({ item, counts, onNavigate }) {
 }
 
 function Sidebar({ onNavigate, counts }) {
-  const { settings, isAdmin } = useAuth();
+  const { settings, isAdmin, isManager } = useAuth();
   return (
     <div className="flex h-full flex-col bg-gradient-to-b from-indigo-950 via-indigo-900 to-indigo-950">
       <Link to="/" onClick={onNavigate} className="flex items-center gap-3 px-5 py-5">
@@ -58,7 +62,7 @@ function Sidebar({ onNavigate, counts }) {
           {(settings?.company_name || 'H')[0].toUpperCase()}
         </div>
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-white">{settings?.company_name || 'HRMS'}</p>
+          <p className="line-clamp-2 text-sm leading-tight font-semibold break-words text-white" title={settings?.company_name}>{settings?.company_name || 'HRMS'}</p>
           <p className="text-xs text-indigo-200/70">HR Portal</p>
         </div>
       </Link>
@@ -66,6 +70,14 @@ function Sidebar({ onNavigate, counts }) {
         <div className="space-y-0.5">
           {SELF_NAV.map((i) => <NavItem key={i.to} item={i} onNavigate={onNavigate} />)}
         </div>
+        {isManager && !isAdmin && (
+          <div>
+            <p className="mb-2 px-3 text-[11px] font-semibold tracking-wider text-indigo-300/60 uppercase">Manager</p>
+            <div className="space-y-0.5">
+              {TEAM_NAV.map((i) => <NavItem key={i.to} item={i} counts={counts} onNavigate={onNavigate} />)}
+            </div>
+          </div>
+        )}
         {isAdmin && (
           <div>
             <p className="mb-2 px-3 text-[11px] font-semibold tracking-wider text-indigo-300/60 uppercase">Administration</p>
@@ -105,7 +117,7 @@ function UserMenu() {
         <Avatar person={user} size="sm" />
         <span className="hidden text-left sm:block">
           <span className="block max-w-40 truncate text-sm leading-tight font-medium text-slate-800">{fullName(user)}</span>
-          <span className="block text-xs leading-tight text-slate-500">{user.role === 'admin' ? 'Administrator' : user.designation || 'Employee'}</span>
+          <span className="block text-xs leading-tight text-slate-500">{user.role === 'admin' ? 'Administrator' : user.designation || (user.is_manager ? 'Manager' : 'Employee')}</span>
         </span>
         <ChevronDown className="size-4 text-slate-400" />
       </button>
@@ -132,7 +144,7 @@ function UserMenu() {
 
 export default function Layout() {
   const [open, setOpen] = useState(false);
-  const { isAdmin } = useAuth();
+  const { isAdmin, isManager } = useAuth();
   const location = useLocation();
   const [counts, setCounts] = useState(null);
 
@@ -143,9 +155,12 @@ export default function Layout() {
 
   // keep sidebar approval badges fresh
   useEffect(() => {
-    if (!isAdmin) return undefined;
+    if (!isAdmin && !isManager) return undefined;
     let alive = true;
-    const load = () => api.get('/admin/counts').then((c) => alive && setCounts(c)).catch(() => {});
+    const load = () => (isAdmin
+      ? api.get('/admin/counts')
+      : api.get('/team/counts').then((c) => ({ team_pending_leaves: c.pending_leaves }))
+    ).then((c) => alive && setCounts(c)).catch(() => {});
     load();
     const t = setInterval(load, 60000);
     window.addEventListener('hrms:counts', load);
@@ -154,7 +169,7 @@ export default function Layout() {
       clearInterval(t);
       window.removeEventListener('hrms:counts', load);
     };
-  }, [isAdmin, location.pathname]);
+  }, [isAdmin, isManager, location.pathname]);
 
   return (
     <div className="min-h-screen">

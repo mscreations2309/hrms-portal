@@ -47,6 +47,7 @@ export default function Directory() {
               <div className="mt-4 space-y-1.5 text-sm">
                 <a href={`mailto:${e.email}`} className="flex items-center gap-2 truncate text-slate-600 hover:text-brand-600"><Mail className="size-4 shrink-0 text-slate-400" />{e.email}</a>
                 {e.phone && <a href={`tel:${e.phone}`} className="flex items-center gap-2 text-slate-600 hover:text-brand-600"><Phone className="size-4 shrink-0 text-slate-400" />{e.phone}</a>}
+                {e.manager_id && <p className="truncate text-xs text-slate-500">Reports to {fullName({ first_name: e.manager_first_name, last_name: e.manager_last_name })}</p>}
                 {e.birthday && <p className="flex items-center gap-2 text-slate-600"><Cake className="size-4 shrink-0 text-slate-400" />{Number(e.birthday.slice(3))} {MONTHS[Number(e.birthday.slice(0, 2)) - 1]}</p>}
               </div>
             </div>

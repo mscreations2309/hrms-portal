@@ -46,6 +46,7 @@ export function AuthProvider({ children }) {
   const value = useMemo(() => ({
     ...state,
     isAdmin: state.user?.role === 'admin',
+    isManager: !!state.user?.is_manager,
     refresh,
     logout,
     setSettings: (settings) => setState((s) => ({ ...s, settings: { ...s.settings, ...settings } })),

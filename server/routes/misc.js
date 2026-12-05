@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { q, getSettings, logActivity, DEFAULT_SETTINGS } from '../db.js';
-import { requireAuth, requireAdmin } from '../auth.js';
+import { requireAuth, requireAdmin, requireManager, directReportIds } from '../auth.js';
 import { leaveBalances, dayStatuses } from '../hr.js';
 import {
   bad, conflict, notFound, str, date, bool, idParam, todayInTz, addDays, isValidTime, parseWorkingDays, email,
@@ -232,7 +232,32 @@ export default function miscRoutes() {
         ) || null,
       };
     }
+    const teamIds = directReportIds(req.user.id);
+    if (teamIds.length) {
+      const emps = q.all(
+        `SELECT id, first_name, last_name, designation, date_of_joining, date_of_exit FROM employees WHERE id IN (${teamIds.map(() => '?').join(',')}) ORDER BY first_name`,
+        teamIds,
+      );
+      const st = dayStatuses(emps, today, today, s);
+      out.team = {
+        size: emps.length,
+        pending_leaves: q.get(
+          `SELECT COUNT(*) AS n FROM leave_requests WHERE status = 'pending' AND employee_id IN (${teamIds.map(() => '?').join(',')})`, teamIds,
+        ).n,
+        today: emps.map((e) => {
+          const v = st.get(e.id)[today];
+          return { employee: e, code: v.code, attendance: v.attendance, leave: v.leave };
+        }),
+      };
+    }
     res.json(out);
+  });
+
+  r.get('/team/counts', requireManager, (req, res) => {
+    const ids = directReportIds(req.user.id);
+    res.json({
+      pending_leaves: q.get(`SELECT COUNT(*) AS n FROM leave_requests WHERE status = 'pending' AND employee_id IN (${ids.map(() => '?').join(',')})`, ids).n,
+    });
   });
 
   // Sidebar badge counts

@@ -11,7 +11,7 @@ import ApplyLeaveModal from '../../components/ApplyLeaveModal.jsx';
 import { refreshCounts } from '../../components/Layout.jsx';
 import { TeamCalendar } from '../MyLeave.jsx';
 
-function ReviewModal({ leave, onClose, onDone }) {
+export function ReviewModal({ leave, onClose, onDone, base = '/admin/leaves' }) {
   const toast = useToast();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
@@ -29,7 +29,7 @@ function ReviewModal({ leave, onClose, onDone }) {
   const act = async (action) => {
     setBusy(action);
     try {
-      await api.post(`/admin/leaves/${leave.id}/${action}`, { review_note: note });
+      await api.post(`${base}/${leave.id}/${action}`, { review_note: note });
       toast.success(action === 'approve' ? 'Leave approved' : 'Leave rejected');
       refreshCounts();
       onDone();

@@ -16,10 +16,9 @@ export default defineConfig({
     locale: 'en-IN',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 860 } } }],
-  webServer: {
-    command: 'node scripts/e2e-server.js',
-    url: 'http://localhost:4173/healthz',
-    reuseExistingServer: false,
-    timeout: 60_000,
-  },
+  // Each spec file gets its own server and empty database so they cannot affect each other.
+  webServer: [
+    { command: 'node scripts/e2e-server.js 4173', url: 'http://localhost:4173/healthz', reuseExistingServer: false, timeout: 60_000 },
+    { command: 'node scripts/e2e-server.js 4174', url: 'http://localhost:4174/healthz', reuseExistingServer: false, timeout: 60_000 },
+  ],
 });

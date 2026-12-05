@@ -575,3 +575,106 @@ describe('admin tools', () => {
     assert.ok(r.data.some((a) => a.action === 'employee.created'));
   });
 });
+
+describe('reporting managers', () => {
+  let mgr;
+  let rep1;
+  let other;
+  let cl;
+  const leaveDay = () => nextWeekday(addDays(today(), 90), 3);
+
+  test('assign a reporting manager; invalid lines are rejected', async () => {
+    mgr = await createEmployee(srv.base, admin, { first_name: 'Maya', designation: 'Engineering Lead' });
+    rep1 = await createEmployee(srv.base, admin, { first_name: 'Ravi', manager_id: mgr.employee.id });
+    other = await createEmployee(srv.base, admin, { first_name: 'Omar' });
+    assert.equal(rep1.employee.manager_id, mgr.employee.id);
+    assert.equal(rep1.employee.manager_first_name, 'Maya');
+
+    const me = (await mgr.client.get('/api/auth/me')).data.user;
+    assert.equal(me.is_manager, true);
+    const me2 = (await rep1.client.get('/api/auth/me')).data.user;
+    assert.equal(me2.is_manager, false);
+    assert.equal(me2.manager.first_name, 'Maya');
+
+    // own manager / circular line / unknown manager
+    assert.equal((await admin.put(`/api/employees/${mgr.employee.id}`, { manager_id: mgr.employee.id })).status, 400);
+    const cyc = await admin.put(`/api/employees/${mgr.employee.id}`, { manager_id: rep1.employee.id });
+    assert.equal(cyc.status, 400);
+    assert.match(cyc.data.error, /circular/i);
+    assert.equal((await admin.put(`/api/employees/${other.employee.id}`, { manager_id: 99999 })).status, 400);
+
+    const detail = (await admin.get(`/api/employees/${mgr.employee.id}`)).data;
+    assert.deepEqual(detail.direct_reports.map((p) => p.id), [rep1.employee.id]);
+    const dir = (await other.client.get('/api/directory')).data.find((p) => p.id === rep1.employee.id);
+    assert.equal(dir.manager_first_name, 'Maya');
+    assert.equal(dir.bank_account, undefined);
+  });
+
+  test('only managers can use team endpoints', async () => {
+    assert.equal((await other.client.get('/api/team/leaves')).status, 403);
+    assert.equal((await other.client.get('/api/team/attendance/day')).status, 403);
+    assert.equal((await other.client.get('/api/team/counts')).status, 403);
+    assert.equal((await mgr.client.get('/api/admin/leaves')).status, 403);
+  });
+
+  test('manager approves a direct report but not anyone else', async () => {
+    cl = (await admin.get('/api/leave-types')).data.find((t) => t.code === 'CL');
+    const d = leaveDay();
+    const mine = await rep1.client.post('/api/leaves', { leave_type_id: cl.id, start_date: d, end_date: d, reason: 'Family function' });
+    assert.equal(mine.status, 201, JSON.stringify(mine.data));
+    const notMine = await other.client.post('/api/leaves', { leave_type_id: cl.id, start_date: d, end_date: d, reason: 'Errand' });
+    assert.equal(notMine.status, 201);
+
+    const list = (await mgr.client.get('/api/team/leaves?status=pending')).data;
+    assert.deepEqual(list.map((l) => l.id), [mine.data.id]);
+    assert.equal((await mgr.client.get('/api/team/counts')).data.pending_leaves, 1);
+
+    // team balance visible, others' not
+    assert.equal((await mgr.client.get(`/api/leaves/balances?employee_id=${rep1.employee.id}`)).status, 200);
+    assert.equal((await mgr.client.get(`/api/leaves/balances?employee_id=${other.employee.id}`)).status, 403);
+
+    assert.equal((await mgr.client.post(`/api/team/leaves/${notMine.data.id}/approve`, {})).status, 404);
+    const ok = await mgr.client.post(`/api/team/leaves/${mine.data.id}/approve`, { review_note: 'Enjoy' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.data.status, 'approved');
+    assert.equal(ok.data.reviewer_first_name, 'Maya');
+    assert.equal((await mgr.client.post(`/api/team/leaves/${mine.data.id}/reject`, {})).status, 409);
+
+    // the employee sees who approved it
+    const my = (await rep1.client.get('/api/leaves/my')).data.find((l) => l.id === mine.data.id);
+    assert.equal(my.reviewer_first_name, 'Maya');
+    // admin can still approve anybody
+    const adm = await admin.post(`/api/admin/leaves/${notMine.data.id}/approve`, {});
+    assert.equal(adm.data.reviewer_first_name, 'Asha');
+    // the leave report shows the reviewer
+    const csv = await (await admin.get(`/api/admin/reports/leaves.csv?year=${leaveDay().slice(0, 4)}`, { raw: true })).text();
+    assert.match(csv, /Reviewed By/);
+    assert.match(csv, /Maya/);
+  });
+
+  test('manager rejects with a note; team attendance is limited to reports', async () => {
+    const d = addDays(leaveDay(), 7);
+    const req = await rep1.client.post('/api/leaves', { leave_type_id: cl.id, start_date: d, end_date: d });
+    const rej = await mgr.client.post(`/api/team/leaves/${req.data.id}/reject`, { review_note: 'Release week' });
+    assert.equal(rej.data.status, 'rejected');
+    assert.equal(rej.data.review_note, 'Release week');
+
+    const day = (await mgr.client.get('/api/team/attendance/day')).data;
+    assert.deepEqual(day.rows.map((r) => r.employee.id), [rep1.employee.id]);
+    const reg = (await mgr.client.get('/api/team/attendance/register')).data;
+    assert.deepEqual(reg.rows.map((r) => r.employee.id), [rep1.employee.id]);
+    const dash = (await mgr.client.get('/api/dashboard')).data;
+    assert.equal(dash.team.size, 1);
+    assert.equal((await other.client.get('/api/dashboard')).data.team, undefined);
+  });
+
+  test('deactivating a manager moves their reports to the administrator', async () => {
+    assert.equal((await admin.put(`/api/employees/${mgr.employee.id}`, { status: 'inactive' })).status, 200);
+    const r = (await admin.get(`/api/employees/${rep1.employee.id}`)).data;
+    assert.equal(r.manager_id, null);
+    // an inactive person cannot be chosen as a manager
+    assert.equal((await admin.put(`/api/employees/${other.employee.id}`, { manager_id: mgr.employee.id })).status, 400);
+    const emps = (await admin.get('/api/employees/next-code')).status;
+    assert.equal(emps, 200);
+  });
+});

@@ -91,6 +91,7 @@ export default function Profile() {
           <DefinitionList items={[
             ['Employment type', EMPLOYMENT_TYPES[me.employment_type]], ['Date of joining', fmtDate(me.date_of_joining)],
             ['Department', me.department], ['Designation', me.designation],
+            ['Reports to', me.manager_id ? fullName({ first_name: me.manager_first_name, last_name: me.manager_last_name }) : (me.role === 'admin' ? '' : 'Administrator')],
             ['PAN', me.pan], ['UAN', me.uan], ['Bank', me.bank_name], ['Account', mask(me.bank_account)], ['IFSC', me.bank_ifsc],
           ]} />
         </Card>

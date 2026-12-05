@@ -9,7 +9,7 @@ import { Alert, Button, Card, ErrorState, Input, PageHeader, PageLoader, Select,
 import TempPasswordModal from '../../components/TempPasswordModal.jsx';
 import { BLOOD_GROUPS } from '../Profile.jsx';
 
-const FIELDS = ['emp_code', 'first_name', 'last_name', 'email', 'phone', 'department_id', 'designation', 'employment_type', 'date_of_joining',
+const FIELDS = ['emp_code', 'first_name', 'last_name', 'email', 'phone', 'department_id', 'manager_id', 'designation', 'employment_type', 'date_of_joining',
   'date_of_exit', 'dob', 'gender', 'blood_group', 'address', 'emergency_contact_name', 'emergency_contact_phone', 'bank_name', 'bank_account',
   'bank_ifsc', 'pan', 'uan'];
 
@@ -21,6 +21,7 @@ export default function EmployeeForm() {
   const navigate = useNavigate();
   const toast = useToast();
   const depts = useApi('/departments');
+  const people = useApi('/employees?status=active');
   const existing = useApi(editing ? `/employees/${id}` : null);
   const nextCode = useApi(editing ? null : '/employees/next-code');
   const [v, setV] = useState(null);
@@ -50,7 +51,7 @@ export default function EmployeeForm() {
     e.preventDefault();
     setError('');
     setBusy(true);
-    const body = { ...v, department_id: v.department_id ? Number(v.department_id) : null };
+    const body = { ...v, department_id: v.department_id ? Number(v.department_id) : null, manager_id: v.manager_id ? Number(v.manager_id) : null };
     for (const k of ['dob', 'date_of_exit']) if (!body[k]) body[k] = null;
     if (!editing) delete body.date_of_exit;
     try {
@@ -94,6 +95,12 @@ export default function EmployeeForm() {
               {(depts.data || []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </Select>
             <Input label="Designation" placeholder="e.g. Software Engineer" {...b('designation')} />
+            <Select label="Reporting manager" hint="Approves this person's leave. If none, the administrator does." {...b('manager_id')}>
+              <option value="">— None (administrator) —</option>
+              {(people.data || []).filter((p) => String(p.id) !== String(id)).map((p) => (
+                <option key={p.id} value={p.id}>{`${p.first_name} ${p.last_name}`.trim()}{p.designation ? ` · ${p.designation}` : ''}</option>
+              ))}
+            </Select>
             <Select label="Employment type" {...b('employment_type')}>
               {Object.entries(EMPLOYMENT_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </Select>

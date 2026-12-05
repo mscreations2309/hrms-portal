@@ -92,9 +92,9 @@ function EditAttendanceModal({ target, onClose, onSaved }) {
   );
 }
 
-function DailyView({ today }) {
+export function DailyView({ today, base = '/admin/attendance', readOnly = false }) {
   const [date, setDate] = useState(today);
-  const { data, loading, error, reload } = useApi(`/admin/attendance/day?date=${date}`);
+  const { data, loading, error, reload } = useApi(`${base}/day?date=${date}`);
   const [edit, setEdit] = useState(null);
   const rows = data?.rows || [];
   const count = (f) => rows.filter(f).length;
@@ -120,7 +120,7 @@ function DailyView({ today }) {
         {error ? <ErrorState error={error} onRetry={reload} /> : loading ? <PageLoader /> : !rows.length ? <EmptyState title="No employees on this date" /> : (
           <TableWrap>
             <table className="table-base">
-              <thead><tr><th>Employee</th><th>Status</th><th>Check in</th><th>Check out</th><th>Hours</th><th>Note</th><th /></tr></thead>
+              <thead><tr><th>Employee</th><th>Status</th><th>Check in</th><th>Check out</th><th>Hours</th><th>Note</th>{!readOnly && <th />}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r) => {
                   const c = CODES[r.code];
@@ -142,7 +142,7 @@ function DailyView({ today }) {
                       <td className="whitespace-nowrap">{a?.check_in && !a.check_out && date === today ? <span className="text-emerald-600">Working…</span> : fmtTime(a?.check_out)}</td>
                       <td className="whitespace-nowrap">{a?.minutes != null ? fmtDuration(a.minutes) : '—'}</td>
                       <td className="max-w-[12rem] truncate text-slate-500" title={a?.note}>{a?.note || ''}{a?.edited_by_admin ? <Badge className="ml-1">edited</Badge> : null}</td>
-                      <td className="text-right"><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit({ ...r, date })}>Edit</Button></td>
+                      {!readOnly && <td className="text-right"><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit({ ...r, date })}>Edit</Button></td>}
                     </tr>
                   );
                 })}
@@ -156,15 +156,15 @@ function DailyView({ today }) {
   );
 }
 
-function RegisterView({ today }) {
+export function RegisterView({ today, base = '/admin/attendance', readOnly = false }) {
   const toast = useToast();
   const [month, setMonth] = useState(today.slice(0, 7));
-  const { data, loading, error, reload } = useApi(`/admin/attendance/register?month=${month}`);
+  const { data, loading, error, reload } = useApi(`${base}/register?month=${month}`);
   const [edit, setEdit] = useState(null);
 
   const openCell = async (row, d) => {
     const code = row.days[d].code;
-    if (code === 'F' || code === 'N') return;
+    if (readOnly || code === 'F' || code === 'N') return;
     try {
       const day = await api.get(`/admin/attendance/day?date=${d}`);
       const r = day.rows.find((x) => x.employee.id === row.employee.id);
@@ -178,8 +178,8 @@ function RegisterView({ today }) {
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <MonthPicker value={month} onChange={setMonth} max={today.slice(0, 7)} />
-        <Button variant="secondary" size="sm" icon={Download} className="ml-auto"
-          onClick={() => download(`/admin/reports/attendance.csv?month=${month}`, `attendance-${month}.csv`).catch(toast.error)}>Export CSV</Button>
+        {!readOnly && <Button variant="secondary" size="sm" icon={Download} className="ml-auto"
+          onClick={() => download(`/admin/reports/attendance.csv?month=${month}`, `attendance-${month}.csv`).catch(toast.error)}>Export CSV</Button>}
       </div>
       <Card padded={false}>
         {error ? <ErrorState error={error} onRetry={reload} /> : loading ? <PageLoader /> : !data.rows.length ? <EmptyState title="No employees in this month" /> : (
@@ -203,7 +203,7 @@ function RegisterView({ today }) {
                     {data.dates.map((d) => {
                       const cell = row.days[d];
                       const c = CODES[cell.code];
-                      const clickable = !['F', 'N'].includes(cell.code);
+                      const clickable = !readOnly && !['F', 'N'].includes(cell.code);
                       return (
                         <td key={d} className="border-b border-slate-100 p-0.5 text-center">
                           <button type="button" disabled={!clickable} onClick={() => openCell(row, d)} title={`${fmtDate(d)} — ${c.label}${cell.wfh ? ' (WFH)' : ''}`}
@@ -226,7 +226,7 @@ function RegisterView({ today }) {
       </Card>
       <div className="mt-4 space-y-2">
         <Legend codes={['P', 'HD', 'L', 'LH', 'U', 'A', 'H', 'W', 'M']} />
-        <p className="text-xs text-slate-500"><span className="mr-1 inline-block size-1.5 rounded-full bg-cyan-500 align-middle" /> dot = worked from home. Click any day to correct it. LOP = loss-of-pay days used by payroll.</p>
+        <p className="text-xs text-slate-500"><span className="mr-1 inline-block size-1.5 rounded-full bg-cyan-500 align-middle" /> dot = worked from home.{readOnly ? '' : ' Click any day to correct it.'} LOP = loss-of-pay days used by payroll.</p>
       </div>
       <EditAttendanceModal target={edit} onClose={() => setEdit(null)} onSaved={reload} />
     </>

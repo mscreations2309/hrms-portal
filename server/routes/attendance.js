@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { q, getSettings, logActivity } from '../db.js';
-import { requireAuth, requireAdmin } from '../auth.js';
+import { requireAuth, requireAdmin, requireManager, directReportIds } from '../auth.js';
 import { dayStatuses, summarise } from '../hr.js';
 import {
   bad, conflict, notFound, str, date, oneOf, idParam, isValidMonth, isValidTime, monthRange, eachDate, nowInTz, minutesBetween, todayInTz,
@@ -70,37 +70,40 @@ export default function attendanceRoutes() {
   });
 
   // ----- admin -----
-  r.get('/admin/attendance/day', requireAdmin, (req, res) => {
+  // `ids` limits the result to these employees (used for a manager's team); null means everyone.
+  const idFilter = (ids, col) => (ids ? ` AND ${col} IN (${ids.map(() => '?').join(',') || 'NULL'})` : '');
+
+  const dayView = (req, ids) => {
     const s = getSettings();
     const d = date(req.query.date, { field: 'Date' }) || todayInTz(s.timezone);
     const emps = q.all(
       `SELECT e.id, e.emp_code, e.first_name, e.last_name, e.designation, e.date_of_joining, e.date_of_exit
-       FROM employees e WHERE e.date_of_joining <= ? AND (e.date_of_exit IS NULL OR e.date_of_exit >= ?) AND (e.status = 'active' OR e.date_of_exit IS NOT NULL)
+       FROM employees e WHERE e.date_of_joining <= ? AND (e.date_of_exit IS NULL OR e.date_of_exit >= ?) AND (e.status = 'active' OR e.date_of_exit IS NOT NULL)${idFilter(ids, 'e.id')}
        ORDER BY e.first_name, e.last_name`,
-      [d, d],
+      [d, d, ...(ids || [])],
     );
     const statuses = dayStatuses(emps, d, d, s);
-    res.json({
+    return {
       date: d,
       rows: emps.map((e) => {
         const v = statuses.get(e.id)[d];
         return { employee: e, code: v.code, holiday: v.holiday, leave: v.leave, attendance: withHours(v.attendance) };
       }),
-    });
-  });
+    };
+  };
 
-  r.get('/admin/attendance/register', requireAdmin, (req, res) => {
+  const registerView = (req, ids) => {
     const s = getSettings();
     const month = monthParam(req.query.month, s.timezone);
     const { start, end } = monthRange(month);
     const emps = q.all(
       `SELECT id, emp_code, first_name, last_name, date_of_joining, date_of_exit FROM employees
-       WHERE date_of_joining <= ? AND (date_of_exit IS NULL OR date_of_exit >= ?) AND (status = 'active' OR date_of_exit IS NOT NULL)
+       WHERE date_of_joining <= ? AND (date_of_exit IS NULL OR date_of_exit >= ?) AND (status = 'active' OR date_of_exit IS NOT NULL)${idFilter(ids, 'id')}
        ORDER BY first_name, last_name`,
-      [end, start],
+      [end, start, ...(ids || [])],
     );
     const statuses = dayStatuses(emps, start, end, s);
-    res.json({
+    return {
       month,
       dates: eachDate(start, end),
       rows: emps.map((e) => {
@@ -111,8 +114,14 @@ export default function attendanceRoutes() {
           summary: summarise(row, s),
         };
       }),
-    });
-  });
+    };
+  };
+
+  r.get('/admin/attendance/day', requireAdmin, (req, res) => res.json(dayView(req, null)));
+  r.get('/admin/attendance/register', requireAdmin, (req, res) => res.json(registerView(req, null)));
+  // Reporting managers get a read-only view of their direct reports
+  r.get('/team/attendance/day', requireManager, (req, res) => res.json(dayView(req, directReportIds(req.user.id))));
+  r.get('/team/attendance/register', requireManager, (req, res) => res.json(registerView(req, directReportIds(req.user.id))));
 
   // Create or correct an attendance record
   r.put('/admin/attendance', requireAdmin, (req, res) => {

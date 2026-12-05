@@ -88,6 +88,34 @@ function AdminPanel({ a, onLeave, settings }) {
   );
 }
 
+function TeamPanel({ t }) {
+  const navigate = useNavigate();
+  const count = (codes) => t.today.filter((r) => codes.includes(r.code)).length;
+  return (
+    <Card title="My team today" subtitle={`${t.size} direct report${t.size === 1 ? '' : 's'}`}
+      actions={<Link to="/team" className="text-sm font-medium text-brand-600 hover:text-brand-700">Open My Team</Link>}>
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <StatCard label="Leave to approve" value={t.pending_leaves} icon={ClipboardList} tone="amber" onClick={() => navigate('/team')} />
+        <StatCard label="Present" value={count(['P', 'HD'])} icon={UserCheck} tone="green" />
+        <StatCard label="On leave" value={count(['L', 'LH', 'U', 'UH'])} icon={Palmtree} tone="cyan" />
+        <StatCard label="Not checked in" value={count(['T', 'M'])} icon={AlertCircle} tone="rose" />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {t.today.map((r) => {
+          const [label, color] = CODE_LABEL[r.code] || ['—', 'gray'];
+          return (
+            <div key={r.employee.id} className="flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm">
+              <Avatar person={r.employee} size="sm" />
+              <span className="font-medium text-slate-800">{fullName(r.employee)}</span>
+              <Badge color={color}>{label}</Badge>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
 export default function Dashboard() {
   const { user, settings, isAdmin } = useAuth();
   const { data, loading, error, reload } = useApi('/dashboard');
@@ -105,6 +133,7 @@ export default function Dashboard() {
       </div>
 
       {isAdmin && data.admin && <AdminPanel a={data.admin} onLeave={data.on_leave_today} settings={settings} />}
+      {!isAdmin && data.team && <TeamPanel t={data.team} />}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6">

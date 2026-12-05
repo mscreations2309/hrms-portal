@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { q, tx, getSettings, logActivity } from '../db.js';
 import {
-  createSession, destroySession, requireAuth, checkLoginRate, recordLoginFailure, clearLoginFailures, USER_COLUMNS,
+  createSession, destroySession, requireAuth, checkLoginRate, recordLoginFailure, clearLoginFailures, USER_COLUMNS, isManager,
 } from '../auth.js';
 import {
   bad, conflict, hashPassword, verifyPassword, validatePasswordStrength, str, email, date, todayInTz, HttpError,
@@ -87,8 +87,11 @@ export default function authRoutes({ secureCookies }) {
   r.get('/auth/me', (req, res) => {
     if (!req.user) throw new HttpError(401, 'Not signed in');
     const s = getSettings();
+    const mgr = req.user.manager_id
+      ? q.get('SELECT id, first_name, last_name, designation FROM employees WHERE id = ?', [req.user.manager_id]) || null
+      : null;
     res.json({
-      user: req.user,
+      user: { ...req.user, is_manager: isManager(req.user.id), manager: mgr },
       settings: publicSettings(s),
       today: todayInTz(s.timezone),
     });

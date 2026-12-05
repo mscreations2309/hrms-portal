@@ -118,9 +118,12 @@ export default function MyLeave() {
                         <td className="whitespace-nowrap">{l.half_day ? 'Half day' : fmtDays(l.days)}</td>
                         <td className="max-w-xs">
                           <p className="truncate" title={l.reason}>{l.reason || <span className="text-slate-400">—</span>}</p>
-                          {l.review_note && <p className="truncate text-xs text-slate-500" title={l.review_note}>Admin: {l.review_note}</p>}
+                          {l.review_note && <p className="truncate text-xs text-slate-500" title={l.review_note}>Note: {l.review_note}</p>}
                         </td>
-                        <td><StatusBadge status={l.status} /></td>
+                        <td>
+                          <StatusBadge status={l.status} />
+                          {l.reviewer_first_name && ['approved', 'rejected'].includes(l.status) && <p className="mt-0.5 text-xs text-slate-500">by {fullName({ first_name: l.reviewer_first_name, last_name: l.reviewer_last_name })}</p>}
+                        </td>
                         <td className="whitespace-nowrap text-slate-500" title={fmtDateTime(l.created_at)}>{fmtDate(l.created_at.slice(0, 10))}</td>
                         <td className="text-right">
                           {canCancel && <Button size="xs" variant="danger-ghost" onClick={() => cancel(l)}>Cancel</Button>}

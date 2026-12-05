@@ -13,9 +13,14 @@ It runs on a single Node.js server with an embedded SQLite database (a single fi
 - **Expense claims**: submit, track, automatic payout via the next payslip
 - Holidays, announcements, team directory, profile (personal details editable)
 
-**Administrator**
+**Reporting managers**
+- Anyone who has people reporting to them gets a **My Team** page: approve or reject their team's leave (with notes), and view the team's daily attendance and monthly register
+- A "My team today" card on the dashboard shows who's in, who's on leave and what's waiting for approval
+- Leave from people without a manager goes to the administrator, who can also approve any request
+
+**Administrator (founder)**
 - Dashboard: headcount, who's in, who's away, pending approvals, birthdays & work anniversaries
-- **Employees**: add / edit / deactivate, temporary password + forced change on first sign-in, password reset
+- **Employees**: add / edit / deactivate, set each person's reporting manager, temporary password + forced change on first sign-in, password reset
 - **Salary structures**: basic, HRA, allowances, PF (12 % capped), professional tax, TDS, other deductions
 - **Attendance**: daily view, monthly register (click any day to correct), CSV export
 - **Leave**: approve / reject with notes, record leave for employees, revoke, balance adjustments (carry-forward, comp-off, proration)
@@ -100,11 +105,13 @@ Statutory amounts (TDS, PT, PF) depend on your state and each employee's tax sit
 
 ```bash
 npm run lint        # ESLint
-npm test            # 41 API / business-rule tests (node:test)
-npm run test:e2e    # 10 end-to-end browser journeys (Playwright), needs `npm run build` first
+npm test            # 46 API / business-rule tests (node:test)
+npm run test:e2e    # browser tests (Playwright), needs `npm run build` first:
+                    #   e2e/journey.spec.js: the main journey (10 steps)
+                    #   e2e/audit.spec.js: full audit of every screen for every role (89 scenarios)
 ```
 
-GitHub Actions runs all of the above on every push (see `.github/workflows/ci.yml`). Screenshots from the browser tests are uploaded as a build artifact.
+GitHub Actions runs all of the above on every push (see `.github/workflows/ci.yml`). The audit log (`e2e-audit/AUDIT-LOG.md`) and screenshots are uploaded as a build artifact. The latest full test report is in [docs/TEST-REPORT.md](docs/TEST-REPORT.md).
 
 **Tech stack:** Node.js 24 · Express 5 · SQLite (`node:sqlite`) · React 19 · React Router 7 · Tailwind CSS 4 · Vite · Playwright.
 

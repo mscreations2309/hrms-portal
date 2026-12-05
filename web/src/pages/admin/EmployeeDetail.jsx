@@ -224,7 +224,7 @@ export default function EmployeeDetail() {
     if (!ok) return;
     try {
       const r = await api.put(`/employees/${id}`, { status: deactivate ? 'inactive' : 'active' });
-      setData(r);
+      setData({ ...r, direct_reports: deactivate ? [] : e.direct_reports });
       toast.success(deactivate ? 'Employee deactivated' : 'Employee reactivated');
     } catch (err) {
       toast.error(err);
@@ -269,6 +269,7 @@ export default function EmployeeDetail() {
             <DefinitionList items={[
               ['Employee code', e.emp_code], ['Employment type', EMPLOYMENT_TYPES[e.employment_type]],
               ['Department', e.department], ['Designation', e.designation],
+              ['Reporting manager', e.manager_id ? fullName({ first_name: e.manager_first_name, last_name: e.manager_last_name }) : 'Administrator (none set)'],
               ['Date of joining', fmtDate(e.date_of_joining)], ['Date of exit', e.date_of_exit ? fmtDate(e.date_of_exit) : ''],
               ['Last sign-in', e.last_login_at ? fmtDateTime(e.last_login_at) : 'Never'],
             ]} />
@@ -280,6 +281,18 @@ export default function EmployeeDetail() {
               ['Emergency contact', [e.emergency_contact_name, e.emergency_contact_phone].filter(Boolean).join(' · ')],
             ]} />
           </Card>
+          {e.direct_reports?.length > 0 && (
+            <Card title={`Direct reports (${e.direct_reports.length})`} subtitle="This person approves their leave" className="lg:col-span-2">
+              <div className="flex flex-wrap gap-2">
+                {e.direct_reports.map((p) => (
+                  <Link key={p.id} to={`/admin/employees/${p.id}`} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50">
+                    <Avatar person={p} size="sm" /><span className="font-medium text-slate-800">{fullName(p)}</span>
+                    {p.designation && <span className="text-xs text-slate-500">{p.designation}</span>}
+                  </Link>
+                ))}
+              </div>
+            </Card>
+          )}
           <Card title="Bank & statutory" className="lg:col-span-2">
             <DefinitionList cols={3} items={[['Bank', e.bank_name], ['Account number', e.bank_account], ['IFSC', e.bank_ifsc], ['PAN', e.pan], ['UAN', e.uan]]} />
           </Card>

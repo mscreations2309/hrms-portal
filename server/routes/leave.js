@@ -1,14 +1,15 @@
 import { Router } from 'express';
 import { q, tx, getSettings, logActivity } from '../db.js';
-import { requireAuth, requireAdmin } from '../auth.js';
+import { requireAuth, requireAdmin, requireManager, isManagerOf } from '../auth.js';
 import { leaveBalances, validateLeaveRequest, countLeaveDays } from '../hr.js';
 import {
   bad, conflict, notFound, forbidden, str, num, date, bool, oneOf, idParam, todayInTz, isValidMonth, monthRange,
 } from '../util.js';
 
 const LEAVE_SELECT = `SELECT lr.*, lt.name AS leave_type, lt.code AS leave_code, lt.color, lt.is_paid,
-  e.first_name, e.last_name, e.emp_code
-  FROM leave_requests lr JOIN leave_types lt ON lt.id = lr.leave_type_id JOIN employees e ON e.id = lr.employee_id`;
+  e.first_name, e.last_name, e.emp_code, e.manager_id, rv.first_name AS reviewer_first_name, rv.last_name AS reviewer_last_name
+  FROM leave_requests lr JOIN leave_types lt ON lt.id = lr.leave_type_id JOIN employees e ON e.id = lr.employee_id
+  LEFT JOIN employees rv ON rv.id = lr.reviewed_by`;
 
 const COLORS = ['blue', 'rose', 'emerald', 'amber', 'violet', 'cyan', 'slate', 'orange'];
 
@@ -33,13 +34,13 @@ function parseRequest(b) {
   return { leaveTypeId, start, end, halfDay, reason };
 }
 
-function insertLeave(employee, p, status, allowPast = false) {
+function insertLeave(employee, p, status, allowPast = false, reviewerId = null) {
   return tx(() => {
     const { days } = validateLeaveRequest({ employee, leaveTypeId: p.leaveTypeId, start: p.start, end: p.end, halfDay: p.halfDay, allowPast });
     const info = q.run(
-      `INSERT INTO leave_requests (employee_id, leave_type_id, start_date, end_date, half_day, days, reason, status, reviewed_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
-      [employee.id, p.leaveTypeId, p.start, p.end, p.halfDay ? 1 : 0, days, p.reason, status, status === 'approved' ? new Date().toISOString() : null],
+      `INSERT INTO leave_requests (employee_id, leave_type_id, start_date, end_date, half_day, days, reason, status, reviewed_at, reviewed_by)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      [employee.id, p.leaveTypeId, p.start, p.end, p.halfDay ? 1 : 0, days, p.reason, status, status === 'approved' ? new Date().toISOString() : null, status === 'approved' ? reviewerId : null],
     );
     return Number(info.lastInsertRowid);
   });
@@ -57,8 +58,9 @@ export default function leaveRoutes() {
     const year = yearParam(req.query.year, s.timezone);
     let empId = req.user.id;
     if (req.query.employee_id && Number(req.query.employee_id) !== req.user.id) {
-      if (req.user.role !== 'admin') throw forbidden();
-      empId = loadEmployee(idParam(req.query.employee_id)).id;
+      const other = idParam(req.query.employee_id);
+      if (req.user.role !== 'admin' && !isManagerOf(req.user.id, other)) throw forbidden();
+      empId = loadEmployee(other).id;
     }
     res.json({ year, balances: leaveBalances(empId, year) });
   });
@@ -81,7 +83,7 @@ export default function leaveRoutes() {
     const emp = loadEmployee(req.user.id);
     // The administrator has nobody to approve their leave, so it is recorded as approved.
     const status = emp.role === 'admin' ? 'approved' : 'pending';
-    const id = insertLeave(emp, p, status);
+    const id = insertLeave(emp, p, status, false, status === 'approved' ? req.user.id : null);
     logActivity(req.user.id, 'leave.applied', `#${id} ${p.start}..${p.end}`);
     res.status(201).json(q.get(`${LEAVE_SELECT} WHERE lr.id = ?`, [id]));
   });
@@ -143,28 +145,45 @@ export default function leaveRoutes() {
     const b = req.body || {};
     const emp = loadEmployee(idParam(b.employee_id));
     const p = parseRequest(b);
-    const id = insertLeave(emp, p, 'approved', true);
+    const id = insertLeave(emp, p, 'approved', true, req.user.id);
     if (b.review_note) q.run('UPDATE leave_requests SET review_note = ? WHERE id = ?', [str(b.review_note, { field: 'Note', max: 500 }), id]);
     logActivity(req.user.id, 'leave.recorded', `#${id} ${emp.emp_code} ${p.start}..${p.end}`);
     res.status(201).json(q.get(`${LEAVE_SELECT} WHERE lr.id = ?`, [id]));
   });
 
-  for (const action of ['approve', 'reject']) {
-    r.post(`/admin/leaves/:id/${action}`, requireAdmin, (req, res) => {
-      const id = idParam(req.params.id);
-      const note = str(req.body?.review_note, { field: 'Note', max: 500 });
-      tx(() => {
-        const lr = q.get('SELECT * FROM leave_requests WHERE id = ?', [id]);
-        if (!lr) throw notFound('Leave request not found');
-        if (lr.status !== 'pending') throw conflict(`This request has already been ${lr.status}`);
-        q.run('UPDATE leave_requests SET status = ?, review_note = ?, reviewed_at = ? WHERE id = ?', [
-          action === 'approve' ? 'approved' : 'rejected', note, new Date().toISOString(), id,
-        ]);
-      });
-      logActivity(req.user.id, `leave.${action === 'approve' ? 'approved' : 'rejected'}`, `#${id}`);
-      res.json(q.get(`${LEAVE_SELECT} WHERE lr.id = ?`, [id]));
+  const review = (action, team) => (req, res) => {
+    const id = idParam(req.params.id);
+    const note = str(req.body?.review_note, { field: 'Note', max: 500 });
+    tx(() => {
+      const lr = q.get('SELECT * FROM leave_requests WHERE id = ?', [id]);
+      // a manager may only review requests from their own direct reports
+      if (!lr || (team && !isManagerOf(req.user.id, lr.employee_id))) throw notFound('Leave request not found');
+      if (lr.employee_id === req.user.id) throw forbidden('You cannot review your own leave request');
+      if (lr.status !== 'pending') throw conflict(`This request has already been ${lr.status}`);
+      q.run('UPDATE leave_requests SET status = ?, review_note = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?', [
+        action === 'approve' ? 'approved' : 'rejected', note, new Date().toISOString(), req.user.id, id,
+      ]);
     });
+    logActivity(req.user.id, `leave.${action === 'approve' ? 'approved' : 'rejected'}`, `#${id}${team ? ' (as manager)' : ''}`);
+    res.json(q.get(`${LEAVE_SELECT} WHERE lr.id = ?`, [id]));
+  };
+  for (const action of ['approve', 'reject']) {
+    r.post(`/admin/leaves/:id/${action}`, requireAdmin, review(action, false));
+    r.post(`/team/leaves/:id/${action}`, requireManager, review(action, true));
   }
+
+  // ----- reporting manager -----
+  r.get('/team/leaves', requireManager, (req, res) => {
+    const status = req.query.status || 'pending';
+    const params = [req.user.id];
+    let where = "e.manager_id = ? AND e.status = 'active'";
+    if (status !== 'all') {
+      where += ' AND lr.status = ?';
+      params.push(oneOf(status, ['pending', 'approved', 'rejected', 'cancelled'], { field: 'status' }));
+    }
+    const order = status === 'pending' ? 'lr.start_date ASC' : 'lr.start_date DESC, lr.id DESC';
+    res.json(q.all(`${LEAVE_SELECT} WHERE ${where} ORDER BY ${order} LIMIT 1000`, params));
+  });
 
   // Leave types
   const parseType = (b) => ({

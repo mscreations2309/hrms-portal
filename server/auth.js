@@ -48,7 +48,14 @@ export function parseCookies(req, _res, next) {
 }
 
 export const USER_COLUMNS = `e.id, e.emp_code, e.first_name, e.last_name, e.email, e.role, e.status,
-  e.must_change_password, e.designation, e.department_id, e.date_of_joining, e.date_of_exit`;
+  e.must_change_password, e.designation, e.department_id, e.date_of_joining, e.date_of_exit, e.manager_id`;
+
+/** True when the employee has at least one active direct report. */
+export const isManager = (id) => !!q.get("SELECT 1 FROM employees WHERE manager_id = ? AND status = 'active' LIMIT 1", [id]);
+/** True when `managerId` is the reporting manager of `employeeId`. */
+export const isManagerOf = (managerId, employeeId) => !!q.get('SELECT 1 FROM employees WHERE id = ? AND manager_id = ?', [employeeId, managerId]);
+/** Ids of the manager's active direct reports. */
+export const directReportIds = (managerId) => q.all("SELECT id FROM employees WHERE manager_id = ? AND status = 'active'", [managerId]).map((r) => r.id);
 
 export function loadSession(secure) {
   return (req, res, next) => {
@@ -89,6 +96,13 @@ export function requireAuth(req, _res, next) {
 export function requireAdmin(req, res, next) {
   requireAuth(req, res, () => {
     if (req.user.role !== 'admin') throw new HttpError(403, 'Only the administrator can do this');
+    next();
+  });
+}
+
+export function requireManager(req, res, next) {
+  requireAuth(req, res, () => {
+    if (!isManager(req.user.id)) throw new HttpError(403, 'Only reporting managers can do this');
     next();
   });
 }

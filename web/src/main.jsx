@@ -20,6 +20,7 @@ import Announcements from './pages/Announcements.jsx';
 import Directory from './pages/Directory.jsx';
 import Profile from './pages/Profile.jsx';
 import NotFound from './pages/NotFound.jsx';
+import Team from './pages/Team.jsx';
 import Employees from './pages/admin/Employees.jsx';
 import EmployeeForm from './pages/admin/EmployeeForm.jsx';
 import EmployeeDetail from './pages/admin/EmployeeDetail.jsx';
@@ -30,13 +31,14 @@ import AdminExpenses from './pages/admin/Expenses.jsx';
 import Reports from './pages/admin/Reports.jsx';
 import SettingsPage from './pages/admin/Settings.jsx';
 
-function RequireAuth({ children, admin = false }) {
-  const { user, isAdmin, needsSetup } = useAuth();
+function RequireAuth({ children, admin = false, manager = false }) {
+  const { user, isAdmin, isManager, needsSetup } = useAuth();
   const location = useLocation();
   if (needsSetup) return <Navigate to="/setup" replace />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   if (user.must_change_password) return <Navigate to="/change-password" replace />;
   if (admin && !isAdmin) return <Navigate to="/" replace />;
+  if (manager && !isManager) return <Navigate to="/" replace />;
   return children;
 }
 
@@ -59,6 +61,7 @@ function AppRoutes() {
         <Route path="announcements" element={<Announcements />} />
         <Route path="directory" element={<Directory />} />
         <Route path="profile" element={<Profile />} />
+        <Route path="team" element={<RequireAuth manager><Team /></RequireAuth>} />
         <Route path="admin/employees" element={<RequireAuth admin><Employees /></RequireAuth>} />
         <Route path="admin/employees/new" element={<RequireAuth admin><EmployeeForm /></RequireAuth>} />
         <Route path="admin/employees/:id" element={<RequireAuth admin><EmployeeDetail /></RequireAuth>} />

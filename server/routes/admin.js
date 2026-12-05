@@ -91,12 +91,13 @@ export default function adminRoutes({ backupDir }) {
   // ----- CSV reports -----
   r.get('/admin/reports/employees.csv', requireAdmin, (_req, res) => {
     const rows = q.all(
-      `SELECT e.*, d.name AS department, s.basic, s.hra, s.special_allowance, s.other_allowance
-       FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN salary_structures s ON s.employee_id = e.id ORDER BY e.emp_code`,
+      `SELECT e.*, d.name AS department, s.basic, s.hra, s.special_allowance, s.other_allowance,
+              TRIM(COALESCE(m.first_name || ' ' || m.last_name, '')) AS manager
+       FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN employees m ON m.id = e.manager_id LEFT JOIN salary_structures s ON s.employee_id = e.id ORDER BY e.emp_code`,
     ).map((e) => ({ ...e, name: `${e.first_name} ${e.last_name}`.trim(), monthly_gross: (e.basic || 0) + (e.hra || 0) + (e.special_allowance || 0) + (e.other_allowance || 0) }));
     sendCsv(res, 'employees.csv', toCsv([
       { key: 'emp_code', label: 'Employee Code' }, { key: 'name', label: 'Name' }, { key: 'email', label: 'Email' }, { key: 'phone', label: 'Phone' },
-      { key: 'department', label: 'Department' }, { key: 'designation', label: 'Designation' }, { key: 'employment_type', label: 'Employment Type' },
+      { key: 'department', label: 'Department' }, { key: 'designation', label: 'Designation' }, { key: 'manager', label: 'Reporting Manager' }, { key: 'employment_type', label: 'Employment Type' },
       { key: 'status', label: 'Status' }, { key: 'date_of_joining', label: 'Date of Joining' }, { key: 'date_of_exit', label: 'Date of Exit' },
       { key: 'dob', label: 'Date of Birth' }, { key: 'gender', label: 'Gender' }, { key: 'pan', label: 'PAN' }, { key: 'uan', label: 'UAN' },
       { key: 'bank_name', label: 'Bank' }, { key: 'bank_account', label: 'Account No' }, { key: 'bank_ifsc', label: 'IFSC' },
@@ -134,14 +135,15 @@ export default function adminRoutes({ backupDir }) {
   r.get('/admin/reports/leaves.csv', requireAdmin, (req, res) => {
     const year = Number(req.query.year) || Number(todayInTz(getSettings().timezone).slice(0, 4));
     const rows = q.all(
-      `SELECT lr.*, lt.name AS leave_type, e.emp_code, e.first_name || ' ' || e.last_name AS name FROM leave_requests lr
-       JOIN leave_types lt ON lt.id = lr.leave_type_id JOIN employees e ON e.id = lr.employee_id
+      `SELECT lr.*, lt.name AS leave_type, e.emp_code, e.first_name || ' ' || e.last_name AS name,
+              TRIM(COALESCE(rv.first_name || ' ' || rv.last_name, '')) AS reviewer FROM leave_requests lr
+       JOIN leave_types lt ON lt.id = lr.leave_type_id JOIN employees e ON e.id = lr.employee_id LEFT JOIN employees rv ON rv.id = lr.reviewed_by
        WHERE substr(lr.start_date, 1, 4) = ? ORDER BY lr.start_date`, [String(year)],
     ).map((r2) => ({ ...r2, half_day: r2.half_day ? 'Yes' : 'No' }));
     sendCsv(res, `leaves-${year}.csv`, toCsv([
       { key: 'emp_code', label: 'Employee Code' }, { key: 'name', label: 'Name' }, { key: 'leave_type', label: 'Leave Type' },
       { key: 'start_date', label: 'From' }, { key: 'end_date', label: 'To' }, { key: 'half_day', label: 'Half Day' }, { key: 'days', label: 'Days' },
-      { key: 'status', label: 'Status' }, { key: 'reason', label: 'Reason' }, { key: 'review_note', label: 'Admin Note' }, { key: 'created_at', label: 'Applied On' },
+      { key: 'status', label: 'Status' }, { key: 'reason', label: 'Reason' }, { key: 'reviewer', label: 'Reviewed By' }, { key: 'review_note', label: 'Review Note' }, { key: 'created_at', label: 'Applied On' },
     ], rows));
   });
 

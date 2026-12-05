@@ -12,10 +12,12 @@ const GENDERS = ['', 'male', 'female', 'other'];
 const SAFE_COLUMNS = `e.id, e.emp_code, e.first_name, e.last_name, e.email, e.phone, e.role, e.status, e.must_change_password,
   e.department_id, d.name AS department, e.designation, e.employment_type, e.date_of_joining, e.date_of_exit, e.dob, e.gender,
   e.blood_group, e.address, e.emergency_contact_name, e.emergency_contact_phone, e.bank_name, e.bank_account, e.bank_ifsc,
-  e.pan, e.uan, e.last_login_at, e.created_at, e.updated_at`;
+  e.pan, e.uan, e.last_login_at, e.created_at, e.updated_at, e.manager_id, m.first_name AS manager_first_name, m.last_name AS manager_last_name`;
+
+const EMP_JOINS = 'FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN employees m ON m.id = e.manager_id';
 
 export function getEmployee(id) {
-  return q.get(`SELECT ${SAFE_COLUMNS} FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.id = ?`, [id]);
+  return q.get(`SELECT ${SAFE_COLUMNS} ${EMP_JOINS} WHERE e.id = ?`, [id]);
 }
 
 function nextEmpCode() {
@@ -38,6 +40,10 @@ function parseProfile(b, { partial = false } = {}) {
   if (has('department_id')) {
     out.department_id = b.department_id ? num(b.department_id, { field: 'Department', int: true, min: 1 }) : null;
     if (out.department_id && !q.get('SELECT 1 FROM departments WHERE id = ?', [out.department_id])) throw bad('Selected department does not exist');
+  }
+  if (has('manager_id')) {
+    out.manager_id = b.manager_id ? num(b.manager_id, { field: 'Reporting manager', int: true, min: 1 }) : null;
+    if (out.manager_id && !q.get("SELECT 1 FROM employees WHERE id = ? AND status = 'active'", [out.manager_id])) throw bad('The selected reporting manager is not an active employee');
   }
   if (has('designation')) out.designation = str(b.designation, { field: 'Designation', max: 100 });
   if (has('employment_type')) out.employment_type = oneOf(b.employment_type, EMPLOYMENT_TYPES, { field: 'Employment type', def: 'full_time' });
@@ -82,8 +88,9 @@ export default function employeeRoutes() {
   r.get('/directory', requireAuth, (_req, res) => {
     const rows = q.all(
       `SELECT e.id, e.emp_code, e.first_name, e.last_name, e.email, e.phone, e.designation, d.name AS department,
-              e.date_of_joining, CASE WHEN e.dob IS NULL THEN NULL ELSE substr(e.dob, 6) END AS birthday, e.role
-       FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+              e.date_of_joining, CASE WHEN e.dob IS NULL THEN NULL ELSE substr(e.dob, 6) END AS birthday, e.role,
+              e.manager_id, m.first_name AS manager_first_name, m.last_name AS manager_last_name
+       ${EMP_JOINS}
        WHERE e.status = 'active' ORDER BY e.first_name, e.last_name`,
     );
     res.json(rows);
@@ -96,7 +103,7 @@ export default function employeeRoutes() {
     const params = status === 'all' ? [] : [oneOf(status, ['active', 'inactive'], { field: 'status' })];
     const rows = q.all(
       `SELECT ${SAFE_COLUMNS}, (s.basic + s.hra + s.special_allowance + s.other_allowance) AS monthly_gross
-       FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN salary_structures s ON s.employee_id = e.id
+       ${EMP_JOINS} LEFT JOIN salary_structures s ON s.employee_id = e.id
        WHERE ${where} ORDER BY e.status, e.emp_code`,
       params,
     );
@@ -108,6 +115,10 @@ export default function employeeRoutes() {
   r.get('/employees/:id', requireAdmin, (req, res) => {
     const emp = getEmployee(idParam(req.params.id));
     if (!emp) throw notFound('Employee not found');
+    emp.direct_reports = q.all(
+      "SELECT id, emp_code, first_name, last_name, designation FROM employees WHERE manager_id = ? AND status = 'active' ORDER BY first_name, last_name",
+      [emp.id],
+    );
     res.json(emp);
   });
 
@@ -158,6 +169,14 @@ export default function employeeRoutes() {
     const dob = 'dob' in data ? data.dob : existing.dob;
     if (doe && doe < doj) throw bad('Date of exit cannot be before the date of joining');
     if (dob && dob >= doj) throw bad('Date of birth must be before the date of joining');
+    if (data.manager_id) {
+      // walk up the chain: the new manager must not report (directly or indirectly) to this employee
+      let cur = data.manager_id;
+      for (let i = 0; cur && i < 1000; i++) {
+        if (cur === id) throw bad(data.manager_id === id ? 'An employee cannot be their own reporting manager' : 'This would create a circular reporting line');
+        cur = q.get('SELECT manager_id FROM employees WHERE id = ?', [cur])?.manager_id;
+      }
+    }
 
     tx(() => {
       if (data.email && q.get('SELECT 1 FROM employees WHERE email = ? AND id != ?', [data.email, id])) throw conflict('Another employee already uses this email');
@@ -166,7 +185,11 @@ export default function employeeRoutes() {
       if (keys.length) {
         q.run(`UPDATE employees SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`, [...keys.map((k) => data[k]), id]);
       }
-      if (data.status === 'inactive') q.run('DELETE FROM sessions WHERE employee_id = ?', [id]);
+      if (data.status === 'inactive') {
+        q.run('DELETE FROM sessions WHERE employee_id = ?', [id]);
+        // people who reported to a leaving employee now go straight to the administrator
+        q.run('UPDATE employees SET manager_id = NULL WHERE manager_id = ?', [id]);
+      }
     });
     if (data.status && data.status !== existing.status) logActivity(req.user.id, data.status === 'inactive' ? 'employee.deactivated' : 'employee.reactivated', existing.emp_code);
     else logActivity(req.user.id, 'employee.updated', existing.emp_code);

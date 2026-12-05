@@ -194,6 +194,12 @@ const MIGRATIONS = [
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
   );
   `,
+  // v2 — reporting managers and who reviewed each leave request
+  `
+  ALTER TABLE employees ADD COLUMN manager_id INTEGER REFERENCES employees(id) ON DELETE SET NULL;
+  CREATE INDEX idx_emp_manager ON employees(manager_id);
+  ALTER TABLE leave_requests ADD COLUMN reviewed_by INTEGER REFERENCES employees(id) ON DELETE SET NULL;
+  `,
 ];
 
 export const REQUIRED_TABLES = [
