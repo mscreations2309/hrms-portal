@@ -65,6 +65,8 @@ if (pastWeekdays(PAY_MONTH).length < 2) PAY_MONTH = addDays(`${PAY_MONTH}-01`, -
 const [ABSENT_DAY, LWP_DAY] = pastWeekdays(PAY_MONTH);
 const LEAVE_MON = nextWeekday(addDays(TODAY, 7), 1); // a Monday at least a week ahead
 const YEAR = TODAY.slice(0, 4);
+// sample holidays: current year, but never inside the (future) leave weeks used by the audit
+const HOLIDAY_MONTH = Number(TODAY.slice(5, 7)) >= 3 ? '01' : '11';
 
 // ---------- dummy company ----------
 const PW = 'Welcome@2026';
@@ -243,9 +245,9 @@ test('2. Admin configures the company', async ({ page }) => {
       await dialog(page).getByRole('button', { name: 'Save' }).click();
       await toast(page, 'Holiday added');
     };
-    await add('Company Foundation Day', `${YEAR}-12-30`);
-    await add('Regional Festival', `${YEAR}-12-29`, true);
-    await add('Temp Holiday', `${YEAR}-12-28`);
+    await add('Company Foundation Day', `${YEAR}-${HOLIDAY_MONTH}-20`);
+    await add('Regional Festival', `${YEAR}-${HOLIDAY_MONTH}-21`, true);
+    await add('Temp Holiday', `${YEAR}-${HOLIDAY_MONTH}-22`);
     await expect(page.getByText('Company Foundation Day')).toBeVisible();
     await page.getByRole('button', { name: 'Edit holiday' }).first().click();
     await expect(dialog(page)).toBeVisible();

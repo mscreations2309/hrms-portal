@@ -12,7 +12,7 @@ import payrollRoutes from './routes/payroll.js';
 import miscRoutes from './routes/misc.js';
 import adminRoutes from './routes/admin.js';
 
-export function createApp({ dbFile, secureCookies = false, trustProxy = false, backupDir = null, staticDir = null, setupKey = '' } = {}) {
+export function createApp({ dbFile, secureCookies = false, trustProxy = false, backupDir = null, staticDir = null, setupKey = '', cloud = null } = {}) {
   openDb(dbFile);
   const app = express();
   app.disable('x-powered-by');
@@ -46,6 +46,17 @@ export function createApp({ dbFile, secureCookies = false, trustProxy = false, b
     }
     next();
   });
+  // Successful changes trigger an off-site copy (when cloud backup is configured).
+  if (cloud) {
+    api.use((req, res, next) => {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        res.on('finish', () => {
+          if (res.statusCode < 400) cloud.schedule();
+        });
+      }
+      next();
+    });
+  }
   api.use(express.json({ limit: '1mb' }));
   api.use(parseCookies, loadSession(secureCookies));
 
@@ -61,7 +72,7 @@ export function createApp({ dbFile, secureCookies = false, trustProxy = false, b
   api.use(leaveRoutes());
   api.use(payrollRoutes());
   api.use(miscRoutes());
-  api.use(adminRoutes({ backupDir }));
+  api.use(adminRoutes({ backupDir, cloud }));
   api.use((_req, _res) => {
     throw new HttpError(404, 'API endpoint not found');
   });

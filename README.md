@@ -63,6 +63,25 @@ The app needs a server that keeps running and a **persistent disk** for the data
 
 ⚠️ Do **not** switch to Render's *free* plan. It has no persistent disk, and all data would be erased on every restart.
 
+### Option A2: Render free plan with encrypted GitHub backup
+Render's free plan has no persistent disk, and its storage is wiped whenever the service sleeps or redeploys. To run there for free, the portal can keep its database in a **private GitHub repository**:
+- A compressed, AES-256 encrypted copy is uploaded about a minute after every change, and again before shutdown.
+- The latest copy is restored automatically on start-up.
+- The newest 30 copies are kept, plus one per day for 90 days.
+
+Set these environment variables on the Render service:
+
+| Variable | Value |
+|---|---|
+| `CLOUD_BACKUP_REPO` | `owner/private-repo`, e.g. `mscreations2309/hrms-data` |
+| `CLOUD_BACKUP_TOKEN` | A GitHub fine-grained token with access to **only that repository**, with **Contents: Read and write** |
+| `CLOUD_BACKUP_KEY` | A long random passphrase (at least 16 characters). **Keep a copy somewhere safe: without it the backups cannot be decrypted.** |
+| `SETUP_KEY` | Any secret phrase; it is needed to complete the first-run setup |
+
+The admin can see the backup status, and trigger a save, under **Settings → Backup & data → Cloud backup**.
+
+If the latest copy cannot be downloaded or decrypted, the portal refuses to start, rather than starting empty and overwriting your data.
+
 ### Option B — Any VPS or office server with Docker
 ```bash
 docker build -t hrms .

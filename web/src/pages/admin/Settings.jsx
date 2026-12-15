@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Download, Upload, ShieldCheck, Database, History } from 'lucide-react';
+import { Plus, Pencil, Trash2, Download, Upload, ShieldCheck, Database, History, CloudUpload, AlertTriangle } from 'lucide-react';
 import { api, download } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { useApi, useDocumentTitle } from '../../lib/hooks.js';
@@ -267,6 +267,39 @@ function DepartmentsTab() {
   );
 }
 
+function CloudBackupCard() {
+  const toast = useToast();
+  const { data, setData, reload } = useApi('/admin/cloud-backup');
+  const [busy, setBusy] = useState(false);
+  if (!data?.enabled) return null;
+  const saveNow = async () => {
+    setBusy(true);
+    try {
+      setData(await api.post('/admin/cloud-backup'));
+      toast.success('Saved to cloud backup');
+    } catch (e) {
+      toast.error(e);
+      reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="Cloud backup" subtitle={`Encrypted copies are saved to the private GitHub repository ${data.repo} about a minute after every change.`}
+      actions={<Button size="sm" variant="secondary" icon={CloudUpload} loading={busy} onClick={saveNow}>Save now</Button>}>
+      {data.last_error ? (
+        <p className="flex items-start gap-2 text-sm text-rose-700"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> Last attempt failed: {data.last_error}</p>
+      ) : (
+        <p className="flex items-center gap-2 text-sm text-slate-700">
+          <ShieldCheck className="size-4 text-emerald-500" />
+          {data.last_saved_at ? <>Last saved {fmtDateTime(data.last_saved_at)}</> : data.restored_from ? 'Up to date (restored at start-up)' : 'No changes to save yet'}
+          {data.pending && <span className="text-amber-600">· saving shortly…</span>}
+        </p>
+      )}
+    </Card>
+  );
+}
+
 function DataTab() {
   const toast = useToast();
   const confirm = useConfirm();
@@ -306,6 +339,7 @@ function DataTab() {
   const fmtSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   return (
     <div className="space-y-6">
+      <CloudBackupCard />
       <Card title="Backup & restore">
         <div className="grid gap-6 md:grid-cols-2">
           <div className="rounded-xl border border-slate-200 p-5">
@@ -341,7 +375,7 @@ function DataTab() {
 }
 
 const ACTION_LABELS = {
-  'setup.completed': 'Completed setup', 'demo.loaded': 'Loaded demo data', 'employee.created': 'Added employee', 'employee.updated': 'Updated employee', 'employee.deactivated': 'Deactivated employee',
+  'setup.completed': 'Completed setup', 'demo.loaded': 'Loaded demo data', 'backup.cloud_saved': 'Saved cloud backup', 'employee.created': 'Added employee', 'employee.updated': 'Updated employee', 'employee.deactivated': 'Deactivated employee',
   'employee.reactivated': 'Reactivated employee', 'employee.password_reset': 'Reset password for', 'salary.updated': 'Updated salary for',
   'auth.password_changed': 'Changed own password', 'attendance.edited': 'Edited attendance', 'attendance.deleted': 'Cleared attendance',
   'leave.applied': 'Applied for leave', 'leave.cancelled': 'Cancelled leave', 'leave.approved': 'Approved leave', 'leave.rejected': 'Rejected leave',

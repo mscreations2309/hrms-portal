@@ -72,7 +72,8 @@ test('admin configures holidays, announcement and settings', async ({ page }) =>
   await page.getByRole('button', { name: 'Add holiday' }).first().click();
   const year = new Date().getFullYear();
   await page.getByLabel('Holiday name').fill('Founders Day');
-  await page.getByLabel('Date').fill(`${year}-12-31`);
+  // a date in the current year that can never fall inside the leave week used below
+  await page.getByLabel('Date').fill(new Date().getMonth() >= 2 ? `${year}-01-14` : `${year}-11-18`);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Holiday added')).toBeVisible();
   await expect(page.getByText('Founders Day')).toBeVisible();

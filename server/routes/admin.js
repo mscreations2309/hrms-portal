@@ -34,8 +34,26 @@ function sendCsv(res, name, csv) {
   res.send(csv);
 }
 
-export default function adminRoutes({ backupDir }) {
+export default function adminRoutes({ backupDir, cloud = null }) {
   const r = Router();
+
+  // Off-site (GitHub) backup status and manual trigger
+  r.get('/admin/cloud-backup', requireAdmin, (_req, res) => {
+    if (!cloud) return res.json({ enabled: false });
+    const { dirty, saving, ...rest } = cloud.state;
+    res.json({ ...rest, pending: dirty || saving });
+  });
+  r.post('/admin/cloud-backup', requireAdmin, async (req, res) => {
+    if (!cloud) throw bad('Cloud backup is not configured on this server');
+    try {
+      await cloud.save();
+    } catch (err) {
+      throw bad(`Cloud backup failed: ${err.message}`);
+    }
+    logActivity(req.user.id, 'backup.cloud_saved');
+    const { dirty, saving, ...rest } = cloud.state;
+    res.json({ ...rest, pending: dirty || saving });
+  });
 
   r.get('/admin/backup', requireAdmin, (req, res) => {
     const tmp = path.join(os.tmpdir(), `hrms-backup-${process.pid}-${Date.now()}.db`);
